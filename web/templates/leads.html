@@ -125,7 +125,7 @@
     <p class="muted" style="margin:0.75rem 0 0.85rem;font-size:0.88rem">
       Headers: <code>name,email,company,title,website,phone,mobile,source,notes,address,city,state,pin,country,region,category,packages,gstin,mot_approval,site_confidence,contact_page,listed_in,listing_read_on,contact_read_on,batch,enrichment_status</code>
       · <a href="/leads/template.csv">Download template</a>
-      <br>Only <code>email</code> is required (name falls back to company). Re-importing an address updates that lead. Unknown columns are kept on the lead.
+      <br>Only <code>email</code> is required (name falls back to company). Re-importing an address updates that lead. Unknown columns are kept on the lead and usable in emails as <code>{{`{{attr.column_name}}`}}</code>.
     </p>
     <form method="post" action="/leads/import" enctype="multipart/form-data" class="row-actions">
       <label style="flex:1 1 220px">CSV file<input type="file" name="file" accept=".csv,text/csv" required></label>

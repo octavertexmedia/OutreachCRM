@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/manishkumar/outreachcrm/internal/llm"
@@ -89,36 +90,117 @@ func PersonalizeLead(subject, body string, lead models.Lead) (string, string) {
 // PersonalizeLeadVars is PersonalizeLead plus per-send merge fields such as
 // "unsubscribe_url". Spintax expands first, so substituted values (URLs,
 // company names with braces or pipes) are never read as spintax.
+//
+// A field with no value is left as written ({{city}} stays {{city}}), so
+// UnfilledPlaceholders can catch it and the message is never sent half-filled.
+// name/company/website/title keep their long-standing fallbacks.
 func PersonalizeLeadVars(subject, body string, lead models.Lead, vars map[string]string) (string, string) {
 	subject, body = Expand(subject, body)
-	name := strings.TrimSpace(lead.Name)
-	if name == "" {
-		name = "there"
+	resolve := leadResolver(lead, vars)
+	fill := func(s string) string {
+		return mergeToken.ReplaceAllStringFunc(s, func(tok string) string {
+			key := strings.ToLower(mergeToken.FindStringSubmatch(tok)[1])
+			if v, ok := resolve(key); ok {
+				return v
+			}
+			return tok
+		})
 	}
-	company := strings.TrimSpace(lead.Company)
-	if company == "" {
-		company = name
+	return fill(subject), fill(body)
+}
+
+// MergeFields lists the built-in merge fields, for docs and the UI.
+var MergeFields = []string{
+	"name", "company", "website", "title", "source", "unsubscribe_url",
+	"city", "state", "region", "address", "pin", "packages", "batch", "contact_page",
+	"attr.KEY",
+}
+
+var mergeToken = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}`)
+
+// leadResolver returns the value for a merge key, ok=false when it has none.
+func leadResolver(lead models.Lead, vars map[string]string) func(string) (string, bool) {
+	or := func(v, fallback string) string {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+		return fallback
 	}
-	website := strings.TrimSpace(lead.Website)
-	if website == "" {
-		website = "your site"
+	name := or(lead.Name, "there")
+	fixed := map[string]string{
+		"name":    name,
+		"company": or(lead.Company, name),
+		"website": or(lead.Website, "your site"),
+		"title":   or(lead.Title, "there"),
 	}
-	title := strings.TrimSpace(lead.Title)
-	if title == "" {
-		title = "there"
+	optional := map[string]string{
+		"source": lead.Source, "city": lead.City, "state": lead.State, "region": lead.Region,
+		"address": lead.Address, "pin": lead.Pin, "packages": lead.Packages, "batch": lead.Batch,
+		"contact_page": lead.ContactPage,
 	}
-	pairs := []string{
-		"{{name}}", name,
-		"{{company}}", company,
-		"{{website}}", website,
-		"{{title}}", title,
-		"{{source}}", strings.TrimSpace(lead.Source),
+	attrs := map[string]string{}
+	for k, v := range lead.Attributes() {
+		attrs[strings.ToLower(k)] = v
 	}
-	for k, v := range vars {
-		pairs = append(pairs, "{{"+k+"}}", v)
+	nonEmpty := func(v string) (string, bool) {
+		v = strings.TrimSpace(v)
+		return v, v != ""
 	}
-	r := strings.NewReplacer(pairs...)
-	return r.Replace(subject), r.Replace(body)
+	return func(key string) (string, bool) {
+		if v, ok := vars[key]; ok {
+			return nonEmpty(v)
+		}
+		if v, ok := fixed[key]; ok {
+			return v, true
+		}
+		if v, ok := optional[key]; ok {
+			return nonEmpty(v)
+		}
+		if k, ok := strings.CutPrefix(key, "attr."); ok {
+			return nonEmpty(attrs[k])
+		}
+		// Short form: {{listing_url}} reads attributes when no field has the name.
+		return nonEmpty(attrs[key])
+	}
+}
+
+// placeholderLeft finds merge or bracket placeholders still in rendered text.
+var placeholderLeft = regexp.MustCompile(`\{\{[^{}]*\}\}|\[\[[^\[\]]*\]\]`)
+
+// UnfilledPlaceholders returns every {{…}} or [[…]] left in s, in order, once each.
+func UnfilledPlaceholders(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range placeholderLeft.FindAllString(s, -1) {
+		if !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// MissingMergeFields reports, for one lead, every placeholder in the raw
+// templates that would stay unfilled — across all spintax options, not just the
+// one a random expansion happens to pick. unsubscribe_url is assumed available
+// (the sequencer refuses to send without it anyway).
+func MissingMergeFields(subject, body string, lead models.Lead) []string {
+	resolve := leadResolver(lead, map[string]string{"unsubscribe_url": "x"})
+	var out []string
+	seen := map[string]bool{}
+	for _, tok := range placeholderLeft.FindAllString(subject+"\n"+body, -1) {
+		if seen[tok] {
+			continue
+		}
+		seen[tok] = true
+		if m := mergeToken.FindStringSubmatch(tok); m != nil && len(m[0]) == len(tok) {
+			if _, ok := resolve(strings.ToLower(m[1])); ok {
+				continue
+			}
+		}
+		out = append(out, tok)
+	}
+	return out
 }
 
 // AppendComplianceFooter adds "Unsubscribe: <url>" unless the body already
