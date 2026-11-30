@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -147,6 +148,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /campaigns", s.campaignsGet)
 	mux.HandleFunc("POST /campaigns", s.campaignsPost)
 	mux.HandleFunc("POST /campaigns/{id}/steps", s.campaignAddStep)
+	mux.HandleFunc("POST /campaigns/{id}/steps/{order}", s.campaignEditStep)
+	mux.HandleFunc("POST /campaigns/{id}/steps/{order}/delete", s.campaignDeleteStep)
 	mux.HandleFunc("POST /campaigns/{id}/status", s.campaignStatus)
 	mux.HandleFunc("POST /campaigns/{id}/enroll", s.campaignEnroll)
 	mux.HandleFunc("POST /campaigns/{id}/enroll-audience", s.campaignEnrollAudience)
@@ -685,10 +688,14 @@ func (s *Server) campaignsPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	defaults := []models.SequenceStep{
+	// "blank" starts with no steps, for a hand-written sequence (e.g. one email).
+	var defaults []models.SequenceStep
+	if r.FormValue("start_with") != "blank" {
+		defaults = []models.SequenceStep{
 		{CampaignID: id, StepOrder: 1, DelayDays: 0, SubjectTemplate: "{Quick thought|Idea} for {{name}}", BodySpintax: "Hi {{name}},\n\n{I noticed|Came across} an opportunity on your site.\n\n{Open to a quick audit?|Want a short teardown?}"},
 		{CampaignID: id, StepOrder: 2, DelayDays: 2, SubjectTemplate: "Re: {following up|circling back}", BodySpintax: "Hi {{name}},\n\n{Just bumping this|Following up} in case it got buried.\n\n{Still open to a quick look?|Worth a 2-min audit?}"},
 		{CampaignID: id, StepOrder: 3, DelayDays: 4, SubjectTemplate: "{Closing the loop|Last note}", BodySpintax: "Hi {{name}},\n\n{I'll close the loop here|Last note from me}.\n\n{Happy to share the audit if useful.|Reply anytime if timing improves.}"},
+		}
 	}
 	for _, st := range defaults {
 		_, _ = s.Store.AddStep(st)
@@ -719,6 +726,72 @@ func (s *Server) campaignAddStep(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
+	http.Redirect(w, r, "/campaigns", http.StatusSeeOther)
+}
+
+// stepEditable loads a campaign for a step edit: owner access, and only while
+// draft or paused so nothing is mid-send.
+func (s *Server) stepEditable(w http.ResponseWriter, r *http.Request) (models.Campaign, int, bool) {
+	u := s.current(r)
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	order, err := strconv.Atoi(r.PathValue("order"))
+	camp, cerr := s.Store.GetCampaign(id)
+	if cerr != nil || err != nil || order < 1 || !s.canAccessOwner(u, camp.OwnerID) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return camp, 0, false
+	}
+	if camp.Status != "draft" && camp.Status != "paused" {
+		http.Error(w, "pause the campaign before editing its steps", http.StatusConflict)
+		return camp, 0, false
+	}
+	return camp, order, true
+}
+
+func (s *Server) campaignEditStep(w http.ResponseWriter, r *http.Request) {
+	camp, order, ok := s.stepEditable(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	delay, _ := strconv.Atoi(r.FormValue("delay_days"))
+	if delay < 0 {
+		delay = 0
+	}
+	subject, body := strings.TrimSpace(r.FormValue("subject_template")), r.FormValue("body_spintax")
+	if subject == "" || strings.TrimSpace(body) == "" {
+		http.Error(w, "subject and body are required", http.StatusBadRequest)
+		return
+	}
+	if err := s.Store.UpdateStep(camp.ID, order, delay, subject, body); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrStepNotFound) {
+			code = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	u := s.current(r)
+	s.Store.Audit(u.WorkspaceID, u.ID, "campaign.step.edit", "campaign", strconv.FormatInt(camp.ID, 10), fmt.Sprintf("step=%d", order))
+	http.Redirect(w, r, "/campaigns", http.StatusSeeOther)
+}
+
+func (s *Server) campaignDeleteStep(w http.ResponseWriter, r *http.Request) {
+	camp, order, ok := s.stepEditable(w, r)
+	if !ok {
+		return
+	}
+	dropped, err := s.Store.DeleteStep(camp.ID, order)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrStepNotFound) {
+			code = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	u := s.current(r)
+	s.Store.Audit(u.WorkspaceID, u.ID, "campaign.step.delete", "campaign", strconv.FormatInt(camp.ID, 10),
+		fmt.Sprintf("step=%d dropped_scheduled=%d", order, dropped))
 	http.Redirect(w, r, "/campaigns", http.StatusSeeOther)
 }
 
