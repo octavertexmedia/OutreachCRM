@@ -74,3 +74,22 @@ func TestAppendComplianceFooter(t *testing.T) {
 		t.Fatal("footer added with nothing to add")
 	}
 }
+
+// The approved RevNext batch-01 body: both merge fields must survive spintax
+// and personalisation exactly.
+func TestRevNextBodyMergeFieldsSurvive(t *testing.T) {
+	const u = "https://outreach.vertexcrm.in/u/abc.def"
+	body := "I found {{company}} through the {{source}} member list.\n\nUnsubscribe: {{unsubscribe_url}}"
+	for i := 0; i < 20; i++ {
+		_, got := PersonalizeLeadVars("s", body,
+			models.Lead{Name: "Ravi", Company: "Example Holidays", Source: "IATO"},
+			map[string]string{"unsubscribe_url": u})
+		want := "I found Example Holidays through the IATO member list.\n\nUnsubscribe: " + u
+		if got != want {
+			t.Fatalf("got %q\nwant %q", got, want)
+		}
+		if AppendComplianceFooter(got, u, "") != got {
+			t.Fatal("footer duplicated the unsubscribe link")
+		}
+	}
+}

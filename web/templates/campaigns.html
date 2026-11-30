@@ -65,9 +65,15 @@
       <label>Window start<input name="send_window_start" type="number" value="9" min="0" max="23"></label>
       <label>Window end<input name="send_window_end" type="number" value="18" min="0" max="23"></label>
       <label class="check-label"><span>A/B</span><input type="checkbox" name="ab_enabled" value="1"></label>
+      <label>Start with
+        <select name="start_with">
+          <option value="default">default 3-step sequence</option>
+          <option value="blank">blank (no steps)</option>
+        </select>
+      </label>
       <button type="submit">Create</button>
     </form>
-    <p class="muted" style="margin:0.65rem 0 0;font-size:0.82rem">Creates a 3-step draft sequence you can edit after.</p>
+    <p class="muted" style="margin:0.65rem 0 0;font-size:0.82rem">Creates a draft. Steps can be edited or deleted while the campaign is draft or paused.</p>
   </details>
 
   {{if gt .CampaignCount 0}}
@@ -126,6 +132,7 @@
         <table class="camp-steps">
           <thead><tr><th>#</th><th>Wait</th><th>Subject</th></tr></thead>
           <tbody>
+            {{$camp := .}}
             {{range .Steps}}
             <tr>
               <td>{{.StepOrder}}</td>
@@ -133,6 +140,23 @@
               <td>
                 <div class="step-subject">{{.SubjectTemplate}}</div>
                 <pre class="step-body">{{.BodySpintax}}</pre>
+                {{if or (eq $camp.Status "draft") (eq $camp.Status "paused")}}
+                <details class="camp-fold nested">
+                  <summary>Edit step {{.StepOrder}}</summary>
+                  <form method="post" action="/campaigns/{{$camp.ID}}/steps/{{.StepOrder}}" style="margin-top:0.65rem">
+                    <div class="inline">
+                      <label>Delay days<input name="delay_days" type="number" min="0" value="{{.DelayDays}}"></label>
+                      <label>Subject<input name="subject_template" required value="{{.SubjectTemplate}}"></label>
+                    </div>
+                    <label style="margin-top:0.65rem">Body<textarea name="body_spintax" required rows="8">{{.BodySpintax}}</textarea></label>
+                    <div class="row-actions" style="margin-top:0.65rem"><button type="submit">Save step</button></div>
+                  </form>
+                  <form method="post" action="/campaigns/{{$camp.ID}}/steps/{{.StepOrder}}/delete" style="margin-top:0.5rem"
+                        onsubmit="return confirm('Delete step {{.StepOrder}}? Queued sends for it are dropped.')">
+                    <button type="submit" class="secondary">Delete step</button>
+                  </form>
+                </details>
+                {{end}}
               </td>
             </tr>
             {{else}}
