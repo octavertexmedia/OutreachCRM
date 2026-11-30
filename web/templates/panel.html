@@ -14,6 +14,18 @@
     <div><dt>Source</dt><dd>{{.Lead.Source}}</dd></div>
     <div><dt>Rating</dt><dd>★ {{printf "%.1f" .Lead.GoogleRating}}</dd></div>
     <div><dt>Category</dt><dd>{{if .Lead.Category}}{{.Lead.Category}}{{else}}—{{end}}</dd></div>
+    {{if .Lead.Mobile}}<div><dt>Mobile</dt><dd>{{.Lead.Mobile}}</dd></div>{{end}}
+    {{if .Lead.ContactPage}}<div><dt>Contact page</dt><dd><a href="{{.Lead.ContactPage}}" target="_blank" rel="noopener">{{.Lead.ContactPage}}</a></dd></div>{{end}}
+    {{if or .Lead.Address .Lead.City .Lead.State .Lead.Pin}}<div><dt>Address</dt><dd>{{.Lead.Address}}{{if .Lead.City}}{{if .Lead.Address}}, {{end}}{{.Lead.City}}{{end}}{{if .Lead.State}}, {{.Lead.State}}{{end}}{{if .Lead.Pin}} {{.Lead.Pin}}{{end}}{{if .Lead.Country}} · {{.Lead.Country}}{{end}}</dd></div>{{end}}
+    {{if .Lead.Region}}<div><dt>Region</dt><dd>{{.Lead.Region}}</dd></div>{{end}}
+    {{if .Lead.Packages}}<div><dt>Packages</dt><dd>{{range .Lead.PackageList}}<span class="badge">{{.}}</span> {{end}}</dd></div>{{end}}
+    {{if .Lead.GSTIN}}<div><dt>GSTIN</dt><dd>{{.Lead.GSTIN}}</dd></div>{{end}}
+    {{if .Lead.MOTApproval}}<div><dt>MoT approval</dt><dd>{{.Lead.MOTApproval}}</dd></div>{{end}}
+    {{if .Lead.SiteConfidence}}<div><dt>Site confidence</dt><dd>{{.Lead.SiteConfidence}}</dd></div>{{end}}
+    {{if .Lead.ListedIn}}<div><dt>Listed in</dt><dd>{{.Lead.ListedIn}}{{if .Lead.ListingReadOn}} · read {{.Lead.ListingReadOn}}{{end}}</dd></div>{{end}}
+    {{if .Lead.ContactReadOn}}<div><dt>Contact read</dt><dd>{{.Lead.ContactReadOn}}</dd></div>{{end}}
+    {{if .Lead.Batch}}<div><dt>Batch</dt><dd>{{.Lead.Batch}}</dd></div>{{end}}
+    {{range $k, $v := .Lead.Attributes}}<div><dt>{{$k}}</dt><dd>{{$v}}</dd></div>{{end}}
     {{if .Lead.EmailValidation}}
     <div><dt>Email check</dt><dd>{{.Lead.EmailValidation}} {{if ge .Lead.EmailBounceProb 0}}(bounce {{printf "%.0f" .Lead.EmailBounceProb}}%){{end}}</dd></div>
     {{end}}

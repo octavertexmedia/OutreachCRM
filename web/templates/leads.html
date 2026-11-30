@@ -19,7 +19,7 @@
     <div class="row-actions">
       <a class="topbar-link" href="/audiences" style="border-color:var(--border)">Audiences</a>
       <a class="topbar-link" href="/campaigns" style="border-color:var(--border)">Campaigns</a>
-      <a class="topbar-link" href="/static/ovm-manufacturing-icp.csv" style="border-color:var(--border)">CSV template</a>
+      <a class="topbar-link" href="/leads/template.csv" style="border-color:var(--border)">CSV template</a>
       <form method="post" action="/leads/enrich-all" style="margin:0">
         <button type="submit" class="secondary">Enrich pending</button>
       </form>
@@ -27,7 +27,7 @@
   </div>
 
   {{if .Imported}}
-  <div class="flash flash-ok" role="status">Imported {{.ImportedN}} lead(s).</div>
+  <div class="flash flash-ok" role="status">Import: {{.ImportedN}} created · {{.UpdatedN}} updated · {{.SkippedN}} skipped (no valid email).</div>
   {{else if .Purged}}
   <div class="flash flash-ok" role="status">Removed {{.PurgedN}} dummy lead(s).</div>
   {{else if .SavedAudience}}
@@ -48,6 +48,10 @@
           <input name="enrichment_statuses" list="lead-st-list" value="{{join .Filter.EnrichmentStatuses ", "}}">
         </label>
         <label>Company<input name="company_contains" value="{{.Filter.CompanyContains}}"></label>
+        <label>State<input name="states" list="lead-state-list" value="{{join .Filter.States ", "}}" placeholder="Kerala, Goa"></label>
+        <label>Region<input name="regions" list="lead-region-list" value="{{join .Filter.Regions ", "}}"></label>
+        <label>Batch<input name="batches" list="lead-batch-list" value="{{join .Filter.Batches ", "}}" placeholder="batch-01"></label>
+        <label>Packages contain<input name="packages_contains" value="{{.Filter.PackagesContains}}" placeholder="houseboat"></label>
         <label>Search<input name="q" value="{{.Filter.Q}}" placeholder="name / email"></label>
         <label>Min premium<input name="min_premium" type="number" min="0" value="{{.Filter.MinPremium}}"></label>
         <label class="check-label"><span>Has email</span>
@@ -67,6 +71,10 @@
       <input type="hidden" name="sources" value="{{join .Filter.Sources ", "}}">
       <input type="hidden" name="enrichment_statuses" value="{{join .Filter.EnrichmentStatuses ", "}}">
       <input type="hidden" name="company_contains" value="{{.Filter.CompanyContains}}">
+      <input type="hidden" name="states" value="{{join .Filter.States ", "}}">
+      <input type="hidden" name="regions" value="{{join .Filter.Regions ", "}}">
+      <input type="hidden" name="batches" value="{{join .Filter.Batches ", "}}">
+      <input type="hidden" name="packages_contains" value="{{.Filter.PackagesContains}}">
       <input type="hidden" name="q" value="{{.Filter.Q}}">
       <input type="hidden" name="min_premium" value="{{.Filter.MinPremium}}">
       {{if .Filter.HasEmail}}<input type="hidden" name="has_email" value="1">{{end}}
@@ -82,6 +90,9 @@
     <datalist id="lead-cat-list">{{range .Categories}}<option value="{{.}}">{{end}}</datalist>
     <datalist id="lead-src-list">{{range .Sources}}<option value="{{.}}">{{end}}</datalist>
     <datalist id="lead-st-list">{{range .EnrichStatuses}}<option value="{{.}}">{{end}}</datalist>
+    <datalist id="lead-state-list">{{range .States}}<option value="{{.}}">{{end}}</datalist>
+    <datalist id="lead-region-list">{{range .Regions}}<option value="{{.}}">{{end}}</datalist>
+    <datalist id="lead-batch-list">{{range .Batches}}<option value="{{.}}">{{end}}</datalist>
   </div>
   {{end}}
 
@@ -112,8 +123,9 @@
   <details class="fold panel" id="import-csv" {{if eq .LeadCount 0}}open{{end}}>
     <summary>Import CSV</summary>
     <p class="muted" style="margin:0.75rem 0 0.85rem;font-size:0.88rem">
-      Headers: <code>name,email,company,title,website,phone,source,notes</code>
-      · <a href="/static/ovm-manufacturing-icp.csv">Download template</a>
+      Headers: <code>name,email,company,title,website,phone,mobile,source,notes,address,city,state,pin,country,region,category,packages,gstin,mot_approval,site_confidence,contact_page,listed_in,listing_read_on,contact_read_on,batch,enrichment_status</code>
+      · <a href="/leads/template.csv">Download template</a>
+      <br>Only <code>email</code> is required (name falls back to company). Re-importing an address updates that lead. Unknown columns are kept on the lead.
     </p>
     <form method="post" action="/leads/import" enctype="multipart/form-data" class="row-actions">
       <label style="flex:1 1 220px">CSV file<input type="file" name="file" accept=".csv,text/csv" required></label>

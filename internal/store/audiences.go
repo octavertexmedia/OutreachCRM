@@ -12,7 +12,11 @@ const leadSelectCols = `id, COALESCE(owner_id,0), COALESCE(workspace_id,1), name
 		premium_score, COALESCE(confidence,0), COALESCE(enrichment_cost,0), enrichment_status, notes, consent_at, COALESCE(consent_source,''),
 		COALESCE(source,'manual'), COALESCE(company,''), COALESCE(title,''), COALESCE(draft_subject,''), COALESCE(draft_body,''),
 		COALESCE(status,'new'), COALESCE(email_bounce_prob,-1), COALESCE(email_validation,''),
-		created_at, updated_at`
+		created_at, updated_at,
+		COALESCE(mobile,''), COALESCE(address,''), COALESCE(city,''), COALESCE(state,''), COALESCE(pin,''),
+		COALESCE(country,''), COALESCE(region,''), COALESCE(packages,''), COALESCE(gstin,''), COALESCE(mot_approval,''),
+		COALESCE(site_confidence,''), COALESCE(contact_page,''), COALESCE(listed_in,''), COALESCE(listing_read_on,''),
+		COALESCE(contact_read_on,''), COALESCE(batch,''), COALESCE(attributes,'')`
 
 func (s *Store) ListLeadsFiltered(admin bool, ownerID, workspaceID int64, f models.LeadFilter) ([]models.Lead, error) {
 	q := `SELECT ` + leadSelectCols + ` FROM leads l WHERE 1=1`
@@ -87,6 +91,28 @@ func (s *Store) applyLeadFilter(q string, args []any, admin bool, ownerID, works
 		q += ` AND (lower(l.name) LIKE ? OR lower(l.email) LIKE ? OR lower(l.company) LIKE ?)`
 		args = append(args, like, like, like)
 	}
+	if len(f.States) > 0 {
+		q += ` AND lower(trim(l.state)) IN (` + placeholders(len(f.States)) + `)`
+		for _, v := range f.States {
+			args = append(args, strings.ToLower(strings.TrimSpace(v)))
+		}
+	}
+	if len(f.Regions) > 0 {
+		q += ` AND lower(trim(l.region)) IN (` + placeholders(len(f.Regions)) + `)`
+		for _, v := range f.Regions {
+			args = append(args, strings.ToLower(strings.TrimSpace(v)))
+		}
+	}
+	if len(f.Batches) > 0 {
+		q += ` AND lower(trim(l.batch)) IN (` + placeholders(len(f.Batches)) + `)`
+		for _, v := range f.Batches {
+			args = append(args, strings.ToLower(strings.TrimSpace(v)))
+		}
+	}
+	if p := strings.TrimSpace(f.PackagesContains); p != "" {
+		q += ` AND lower(l.packages) LIKE ?`
+		args = append(args, "%"+strings.ToLower(p)+"%")
+	}
 	if f.ExcludeEnrolledIn > 0 {
 		q += ` AND l.id NOT IN (SELECT lead_id FROM campaign_leads WHERE campaign_id=? AND status IN ('active','completed','enrolled'))`
 		args = append(args, f.ExcludeEnrolledIn)
@@ -110,11 +136,14 @@ func (s *Store) DistinctLeadValues(admin bool, ownerID, workspaceID int64, colum
 		"category":          "category",
 		"source":            "source",
 		"enrichment_status": "enrichment_status",
+		"state":             "state",
+		"region":            "region",
+		"batch":             "batch",
 	}[column]
 	if col == "" {
 		return nil
 	}
-	q := `SELECT DISTINCT trim(` + col + `) FROM leads l WHERE trim(` + col + `) != ''`
+	q := `SELECT DISTINCT trim(` + col + `) FROM leads l WHERE trim(COALESCE(` + col + `,'')) != ''`
 	var args []any
 	if !admin {
 		q += ` AND l.owner_id=?`

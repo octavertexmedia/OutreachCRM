@@ -2,10 +2,8 @@ package handlers
 
 import (
 	"context"
-	"encoding/csv"
 	"fmt"
 	"html/template"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -43,6 +41,7 @@ func (s *Server) registerProdRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /campaigns/{id}/deliverability", s.campaignDeliverability)
 	mux.HandleFunc("POST /leads/{id}/validate-email", s.leadValidateEmail)
 	mux.HandleFunc("POST /leads/import", s.leadsImport)
+	mux.HandleFunc("GET /leads/template.csv", s.leadsCSVTemplate)
 	mux.HandleFunc("GET /privacy/export", s.privacyExport)
 	mux.HandleFunc("POST /privacy/delete/{id}", s.privacyDeleteLead)
 	mux.HandleFunc("GET /hitl", s.hitlGet)
@@ -291,132 +290,6 @@ func (s *Server) domainsCheck(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.SaveDomainCheck(dc)
 	s.Store.Audit(u.WorkspaceID, u.ID, "domain.check", "domain", dc.Domain, dc.Detail)
 	http.Redirect(w, r, "/domains", http.StatusSeeOther)
-}
-
-func (s *Server) leadsImport(w http.ResponseWriter, r *http.Request) {
-	u := s.current(r)
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		http.Error(w, "csv file required", 400)
-		return
-	}
-	defer file.Close()
-	rd := csv.NewReader(file)
-	rd.FieldsPerRecord = -1
-	rd.TrimLeadingSpace = true
-
-	// Header-aware: name,email,company,title,website,phone,source,notes
-	// Legacy positional: name,email,website,phone
-	var headers []string
-	n := 0
-	for {
-		rec, err := rd.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || len(rec) < 2 {
-			continue
-		}
-		if headers == nil {
-			if looksLikeCSVHeader(rec) {
-				headers = normalizeCSVHeaders(rec)
-				continue
-			}
-			headers = []string{"name", "email", "website", "phone"}
-		}
-		row := mapCSVRow(headers, rec)
-		name := strings.TrimSpace(row["name"])
-		email := strings.TrimSpace(row["email"])
-		if name == "" || email == "" {
-			continue
-		}
-		source := strings.TrimSpace(row["source"])
-		if source == "" {
-			source = "csv"
-		}
-		_, createErr := s.Store.CreateLead(models.Lead{
-			OwnerID: u.ID, WorkspaceID: u.WorkspaceID,
-			Name: name, Email: email,
-			Company:          strings.TrimSpace(row["company"]),
-			Title:            strings.TrimSpace(row["title"]),
-			Website:          strings.TrimSpace(row["website"]),
-			Phone:            strings.TrimSpace(row["phone"]),
-			Source:           source,
-			Notes:            strings.TrimSpace(row["notes"]),
-			EnrichmentStatus: "pending",
-		})
-		if createErr == nil {
-			src := strings.ToLower(source)
-			if strings.Contains(src, "purchas") || strings.Contains(src, "bought") || strings.Contains(src, "scrape") {
-				s.Store.MarkPurchasedList(u.WorkspaceID, email)
-			}
-			n++
-		}
-	}
-	s.Store.Audit(u.WorkspaceID, u.ID, "lead.import", "lead", "", fmt.Sprintf("count=%d", n))
-	http.Redirect(w, r, fmt.Sprintf("/leads?imported=1&n=%d", n), http.StatusSeeOther)
-}
-
-func looksLikeCSVHeader(rec []string) bool {
-	if len(rec) == 0 {
-		return false
-	}
-	first := strings.ToLower(strings.TrimSpace(rec[0]))
-	if first == "name" || first == "full_name" || first == "contact" {
-		return true
-	}
-	for _, c := range rec {
-		switch strings.ToLower(strings.TrimSpace(c)) {
-		case "email", "company", "title", "website", "source", "notes":
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeCSVHeaders(rec []string) []string {
-	out := make([]string, len(rec))
-	for i, h := range rec {
-		h = strings.ToLower(strings.TrimSpace(h))
-		switch h {
-		case "full_name", "contact", "contact_name":
-			h = "name"
-		case "e-mail", "email_address":
-			h = "email"
-		case "web", "url", "site":
-			h = "website"
-		case "job_title", "role":
-			h = "title"
-		case "organisation", "organization", "org":
-			h = "company"
-		case "mobile", "tel":
-			h = "phone"
-		case "note", "trigger", "comments":
-			h = "notes"
-		case "tag", "list", "segment":
-			h = "source"
-		}
-		out[i] = h
-	}
-	return out
-}
-
-func mapCSVRow(headers, rec []string) map[string]string {
-	m := make(map[string]string, len(headers))
-	for i, h := range headers {
-		if i >= len(rec) || h == "" {
-			continue
-		}
-		m[h] = rec[i]
-	}
-	// Positional fallback when headerless legacy file used default headers
-	if _, ok := m["name"]; !ok && len(rec) > 0 {
-		m["name"] = rec[0]
-	}
-	if _, ok := m["email"]; !ok && len(rec) > 1 {
-		m["email"] = rec[1]
-	}
-	return m
 }
 
 func (s *Server) privacyExport(w http.ResponseWriter, r *http.Request) {

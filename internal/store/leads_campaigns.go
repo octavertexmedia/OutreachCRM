@@ -19,7 +19,9 @@ func scanLead(row scannable) (models.Lead, error) {
 	err := row.Scan(&l.ID, &l.OwnerID, &l.WorkspaceID, &l.Name, &l.Website, &l.Phone, &l.Email, &l.GoogleRating, &l.Category,
 		&l.IssuesJSON, &l.PremiumScore, &l.Confidence, &l.EnrichmentCost, &l.EnrichmentStatus, &l.Notes, &consent, &l.ConsentSource,
 		&l.Source, &l.Company, &l.Title, &l.DraftSubject, &l.DraftBody, &l.Status, &l.EmailBounceProb, &l.EmailValidation,
-		&created, &updated)
+		&created, &updated,
+		&l.Mobile, &l.Address, &l.City, &l.State, &l.Pin, &l.Country, &l.Region, &l.Packages, &l.GSTIN, &l.MOTApproval,
+		&l.SiteConfidence, &l.ContactPage, &l.ListedIn, &l.ListingReadOn, &l.ContactReadOn, &l.Batch, &l.AttributesJSON)
 	l.CreatedAt = parseTime(created)
 	l.UpdatedAt = parseTime(updated)
 	l.ConsentAt = parseTimePtr(consent)

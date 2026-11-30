@@ -60,6 +60,10 @@
           <input name="enrichment_statuses" list="st-list" placeholder="done, pending">
         </label>
         <label>Company contains<input name="company_contains" placeholder="Steel"></label>
+        <label>States<input name="states" list="state-list" placeholder="Kerala, Goa (comma-sep)"></label>
+        <label>Regions<input name="regions" list="region-list" placeholder="South"></label>
+        <label>Batches<input name="batches" list="batch-list" placeholder="batch-01"></label>
+        <label>Packages contain<input name="packages_contains" placeholder="houseboat"></label>
         <label>Search<input name="q" placeholder="name / email / company"></label>
         <label>Min premium<input name="min_premium" type="number" min="0" value="0"></label>
         <label>Exclude enrolled in
@@ -85,6 +89,9 @@
   <datalist id="cat-list">{{range .Categories}}<option value="{{.}}">{{end}}</datalist>
   <datalist id="src-list">{{range .Sources}}<option value="{{.}}">{{end}}</datalist>
   <datalist id="st-list">{{range .EnrichStatuses}}<option value="{{.}}">{{end}}</datalist>
+  <datalist id="state-list">{{range .States}}<option value="{{.}}">{{end}}</datalist>
+  <datalist id="region-list">{{range .Regions}}<option value="{{.}}">{{end}}</datalist>
+  <datalist id="batch-list">{{range .Batches}}<option value="{{.}}">{{end}}</datalist>
 
   {{if gt .AudienceCount 0}}
   <div class="panel camp-list">
