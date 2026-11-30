@@ -60,6 +60,19 @@ func (s *Store) GetWorkspace(id int64) (models.Workspace, error) {
 	return w, nil
 }
 
+// WorkspacePostalAddress is the sender postal address appended to campaign
+// footers. Empty means no address line.
+func (s *Store) WorkspacePostalAddress(id int64) string {
+	var addr string
+	_ = s.db.QueryRow(`SELECT COALESCE(postal_address,'') FROM workspaces WHERE id=?`, id).Scan(&addr)
+	return addr
+}
+
+func (s *Store) SetWorkspacePostalAddress(id int64, addr string) error {
+	_, err := s.db.Exec(`UPDATE workspaces SET postal_address=? WHERE id=?`, addr, id)
+	return err
+}
+
 func (s *Store) WorkspaceName(id int64) string {
 	if id <= 0 {
 		return WorkspaceDefault

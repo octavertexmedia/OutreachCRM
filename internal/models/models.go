@@ -224,6 +224,7 @@ type EmailAccount struct {
 	WarmupEnabled    bool
 	ESPAPIKeyEnc     string
 	FromName         string // not persisted on email_accounts; set from marketing SMTP
+	ReplyTo          string // optional Reply-To header; replies route here instead of Email
 	CreatedAt        time.Time
 }
 
@@ -238,6 +239,7 @@ type MarketingSMTP struct {
 	APIKeyEnc   string
 	FromEmail   string
 	FromName    string
+	ReplyTo     string
 	DailyQuota  int
 	SentToday   int
 	QuotaDate   string
@@ -285,6 +287,7 @@ func (m MarketingSMTP) AsAccount() EmailAccount {
 		SentToday:    m.SentToday,
 		QuotaDate:    m.QuotaDate,
 		FromName:     m.FromName,
+		ReplyTo:      m.ReplyTo,
 	}
 }
 

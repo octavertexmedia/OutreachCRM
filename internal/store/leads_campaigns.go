@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/manishkumar/outreachcrm/internal/models"
 )
@@ -345,6 +346,24 @@ func (s *Store) EnrollLeadFromAudience(campaignID, leadID, audienceID int64) err
 	_, err = s.db.Exec(`INSERT INTO outbound_messages(campaign_id, lead_id, campaign_lead_id, step_order, to_email, subject, body, status, scheduled_at, next_attempt_at, attempts, variant)
 		VALUES(?,?,?,?,?,?,?,'scheduled',?,?,0,?)`,
 		campaignID, leadID, clID, step.StepOrder, lead.Email, step.SubjectTemplate, step.BodySpintax, fmtTime(t), fmtTime(t), variant)
+	return err
+}
+
+// UnsubscribeEmail stops every pending send to an address in a workspace:
+// its campaign enrolments are marked unsubscribed and queued messages dead.
+// Idempotent. Suppression itself is recorded separately (AddSuppressionWS).
+func (s *Store) UnsubscribeEmail(workspaceID int64, email string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`UPDATE campaign_leads SET status='unsubscribed', next_send_at=NULL
+		WHERE lead_id IN (SELECT id FROM leads WHERE lower(email)=? AND workspace_id=?)`, email, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE outbound_messages SET status='dead', last_error='unsubscribed'
+		WHERE lower(to_email)=? AND status='scheduled'`, email)
 	return err
 }
 

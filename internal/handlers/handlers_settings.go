@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	netmail "net/mail"
 	"strconv"
 	"strings"
 
@@ -18,13 +19,52 @@ func (s *Server) settingsEmailGet(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "settings_email.html", map[string]any{
 		"Nav": "settings", "User": u,
 		"AI": ai, "Marketing": mkt,
-		"AIMode":       s.Cfg.AIMode,
-		"HasEnvKey":    s.Cfg.OpenAIAPIKey != "",
-		"HasWSKey":     ai.OpenAIKeyEnc != "",
-		"DefaultSys":   llm.DefaultSystemPrompt(),
-		"ESPProviders": []string{"smtp", "brevo", "sendgrid", "mailgun", "postmark", "ses"},
-		"Saved":        r.URL.Query().Get("saved"),
+		"AIMode":        s.Cfg.AIMode,
+		"HasEnvKey":     s.Cfg.OpenAIAPIKey != "",
+		"HasWSKey":      ai.OpenAIKeyEnc != "",
+		"DefaultSys":    llm.DefaultSystemPrompt(),
+		"ESPProviders":  []string{"smtp", "brevo", "sendgrid", "mailgun", "postmark", "ses"},
+		"Saved":         r.URL.Query().Get("saved"),
+		"PostalAddress": s.Store.WorkspacePostalAddress(u.WorkspaceID),
+		"PublicBaseURL": s.Cfg.PublicBaseURL,
 	})
+}
+
+func (s *Server) settingsFooterPost(w http.ResponseWriter, r *http.Request) {
+	u := s.current(r)
+	_ = r.ParseForm()
+	addr := normalizePostalAddress(r.FormValue("postal_address"))
+	if err := s.Store.SetWorkspacePostalAddress(u.WorkspaceID, addr); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	s.Store.Audit(u.WorkspaceID, u.ID, "settings.footer", "workspace", strconv.FormatInt(u.WorkspaceID, 10), "")
+	http.Redirect(w, r, "/settings/email?saved=footer", http.StatusSeeOther)
+}
+
+// normalizePostalAddress collapses a multi-line address to one footer line.
+func normalizePostalAddress(v string) string {
+	var parts []string
+	for _, line := range strings.FieldsFunc(v, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if line = strings.TrimSpace(strings.Trim(strings.TrimSpace(line), ",")); line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// parseReplyTo validates an optional Reply-To. Empty is allowed; anything else
+// must be one bare address (no display name, no header injection).
+func parseReplyTo(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", nil
+	}
+	a, err := netmail.ParseAddress(v)
+	if err != nil || a.Name != "" || a.Address != v {
+		return "", errString("Reply-To must be a single email address")
+	}
+	return a.Address, nil
 }
 
 func (s *Server) settingsAIPost(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +124,12 @@ func (s *Server) settingsMarketingPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	quota, _ := strconv.Atoi(r.FormValue("daily_quota"))
-	err := s.Store.UpsertMarketingSMTP(models.MarketingSMTP{
+	replyTo, err := parseReplyTo(r.FormValue("reply_to"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	err = s.Store.UpsertMarketingSMTP(models.MarketingSMTP{
 		WorkspaceID: u.WorkspaceID,
 		Provider:    provider,
 		Host:        host,
@@ -94,6 +139,7 @@ func (s *Server) settingsMarketingPost(w http.ResponseWriter, r *http.Request) {
 		APIKeyEnc:   keyEnc,
 		FromEmail:   strings.TrimSpace(r.FormValue("from_email")),
 		FromName:    strings.TrimSpace(r.FormValue("from_name")),
+		ReplyTo:     replyTo,
 		DailyQuota:  quota,
 		Enabled:     r.FormValue("enabled") == "1",
 	})

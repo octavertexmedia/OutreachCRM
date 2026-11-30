@@ -30,6 +30,7 @@ func (s *Server) registerAIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /settings/email", s.settingsEmailGet)
 	mux.HandleFunc("POST /settings/email/ai", s.settingsAIPost)
 	mux.HandleFunc("POST /settings/email/marketing", s.settingsMarketingPost)
+	mux.HandleFunc("POST /settings/email/footer", s.settingsFooterPost)
 }
 
 func (s *Server) dashboardAIChat(w http.ResponseWriter, r *http.Request) {

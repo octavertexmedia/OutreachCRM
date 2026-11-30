@@ -80,8 +80,17 @@ func Personalize(subject, body, name string) (string, string) {
 	return PersonalizeLead(subject, body, models.Lead{Name: name})
 }
 
-// PersonalizeLead substitutes {{name}}, {{company}}, {{website}}, {{title}} then expands spintax.
+// PersonalizeLead substitutes {{name}}, {{company}}, {{website}}, {{title}},
+// {{source}} and expands spintax.
 func PersonalizeLead(subject, body string, lead models.Lead) (string, string) {
+	return PersonalizeLeadVars(subject, body, lead, nil)
+}
+
+// PersonalizeLeadVars is PersonalizeLead plus per-send merge fields such as
+// "unsubscribe_url". Spintax expands first, so substituted values (URLs,
+// company names with braces or pipes) are never read as spintax.
+func PersonalizeLeadVars(subject, body string, lead models.Lead, vars map[string]string) (string, string) {
+	subject, body = Expand(subject, body)
 	name := strings.TrimSpace(lead.Name)
 	if name == "" {
 		name = "there"
@@ -98,16 +107,35 @@ func PersonalizeLead(subject, body string, lead models.Lead) (string, string) {
 	if title == "" {
 		title = "there"
 	}
-	for _, pair := range [][2]string{
-		{"{{name}}", name},
-		{"{{company}}", company},
-		{"{{website}}", website},
-		{"{{title}}", title},
-	} {
-		subject = strings.ReplaceAll(subject, pair[0], pair[1])
-		body = strings.ReplaceAll(body, pair[0], pair[1])
+	pairs := []string{
+		"{{name}}", name,
+		"{{company}}", company,
+		"{{website}}", website,
+		"{{title}}", title,
+		"{{source}}", strings.TrimSpace(lead.Source),
 	}
-	return Expand(subject, body)
+	for k, v := range vars {
+		pairs = append(pairs, "{{"+k+"}}", v)
+	}
+	r := strings.NewReplacer(pairs...)
+	return r.Replace(subject), r.Replace(body)
+}
+
+// AppendComplianceFooter adds "Unsubscribe: <url>" unless the body already
+// carries the link (via {{unsubscribe_url}}), then the sender postal address
+// when set. Plain text: the HTML part is derived from it.
+func AppendComplianceFooter(body, unsubURL, postalAddress string) string {
+	var lines []string
+	if unsubURL != "" && !strings.Contains(body, unsubURL) {
+		lines = append(lines, "Unsubscribe: "+unsubURL)
+	}
+	if addr := strings.TrimSpace(postalAddress); addr != "" && !strings.Contains(body, addr) {
+		lines = append(lines, addr)
+	}
+	if len(lines) == 0 {
+		return body
+	}
+	return strings.TrimRight(body, "\r\n ") + "\n\n---\n" + strings.Join(lines, "\n")
 }
 
 func heuristicDraft(lead models.Lead) Draft {

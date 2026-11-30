@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/manishkumar/outreachcrm/internal/search"
 	"github.com/manishkumar/outreachcrm/internal/sequencing"
 	"github.com/manishkumar/outreachcrm/internal/store"
+	"github.com/manishkumar/outreachcrm/internal/unsub"
 	"github.com/manishkumar/outreachcrm/internal/writing"
 	"github.com/manishkumar/outreachcrm/web"
 )
@@ -90,9 +92,13 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	if !cfg.DryRunSMTP && (strings.Contains(cfg.PublicBaseURL, "localhost") || strings.Contains(cfg.PublicBaseURL, "127.0.0.1")) {
+		slog.Warn("PUBLIC_BASE_URL points at localhost: unsubscribe and tracking links in campaign mail will not work for recipients", "public_base_url", cfg.PublicBaseURL)
+	}
 	sendWorker := &sequencing.Worker{
 		Store: st, Sender: &mail.Sender{DryRun: cfg.DryRunSMTP}, Box: box, OAuth: oauthMgr,
 		Auth: authMgr, Deliverability: eng, PublicBaseURL: cfg.PublicBaseURL,
+		Unsub:    unsub.NewSigner(cfg.EncryptionKey),
 		Interval: cfg.WorkerInterval, Batch: 10, MaxAttempts: cfg.MaxSendAttempts,
 	}
 	go sendWorker.Run(ctx)

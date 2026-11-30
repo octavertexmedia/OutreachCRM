@@ -153,10 +153,12 @@ func (s *Store) GetMarketingSMTP(workspaceID int64) (models.MarketingSMTP, error
 	var enabled int
 	err := s.db.QueryRow(`SELECT workspace_id, COALESCE(provider,'smtp'), COALESCE(host,''), COALESCE(port,587), COALESCE(username,''),
 		COALESCE(password_enc,''), COALESCE(api_key_enc,''), COALESCE(from_email,''), COALESCE(from_name,''),
-		COALESCE(daily_quota,200), COALESCE(sent_today,0), COALESCE(quota_date,''), COALESCE(enabled,1), created_at, updated_at
+		COALESCE(daily_quota,200), COALESCE(sent_today,0), COALESCE(quota_date,''), COALESCE(enabled,1), created_at, updated_at,
+		COALESCE(reply_to,'')
 		FROM marketing_smtp WHERE workspace_id=?`, workspaceID).
 		Scan(&m.WorkspaceID, &m.Provider, &m.Host, &m.Port, &m.Username, &m.PasswordEnc, &m.APIKeyEnc,
-			&m.FromEmail, &m.FromName, &m.DailyQuota, &m.SentToday, &m.QuotaDate, &enabled, &created, &updated)
+			&m.FromEmail, &m.FromName, &m.DailyQuota, &m.SentToday, &m.QuotaDate, &enabled, &created, &updated,
+			&m.ReplyTo)
 	if err != nil {
 		return m, err
 	}
@@ -185,8 +187,8 @@ func (s *Store) UpsertMarketingSMTP(m models.MarketingSMTP) error {
 	}
 	t := fmtTime(now())
 	_, err := s.db.Exec(`INSERT INTO marketing_smtp(workspace_id, provider, host, port, username, password_enc, api_key_enc,
-		from_email, from_name, daily_quota, sent_today, quota_date, enabled, created_at, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,0,'',?,?,?)
+		from_email, from_name, daily_quota, sent_today, quota_date, enabled, created_at, updated_at, reply_to)
+		VALUES(?,?,?,?,?,?,?,?,?,?,0,'',?,?,?,?)
 		ON CONFLICT(workspace_id) DO UPDATE SET
 			provider=excluded.provider,
 			host=excluded.host,
@@ -198,9 +200,10 @@ func (s *Store) UpsertMarketingSMTP(m models.MarketingSMTP) error {
 			from_name=excluded.from_name,
 			daily_quota=excluded.daily_quota,
 			enabled=excluded.enabled,
-			updated_at=excluded.updated_at`,
+			updated_at=excluded.updated_at,
+			reply_to=excluded.reply_to`,
 		m.WorkspaceID, m.Provider, m.Host, m.Port, m.Username, m.PasswordEnc, m.APIKeyEnc,
-		m.FromEmail, m.FromName, m.DailyQuota, en, t, t)
+		m.FromEmail, m.FromName, m.DailyQuota, en, t, t, m.ReplyTo)
 	return err
 }
 

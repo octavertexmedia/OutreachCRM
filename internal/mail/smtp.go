@@ -25,37 +25,47 @@ func sendMailPlainOrXOAUTH(addr string, account models.EmailAccount, accessToken
 	return smtp.SendMail(addr, auth, account.Email, []string{to}, msg)
 }
 
-func (s *Sender) sendSMTP(account models.EmailAccount, accessToken, smtpPassword, to, subject, body, messageID, openPixelURL string) error {
+func (s *Sender) sendSMTP(account models.EmailAccount, accessToken, smtpPassword string, m Outgoing) error {
 	addr := fmt.Sprintf("%s:%d", account.SMTPHost, account.SMTPPort)
-	boundary := "orc_" + strings.ReplaceAll(messageID, "@", "_")
+	return sendMailPlainOrXOAUTH(addr, account, accessToken, smtpPassword, m.To, buildMIME(account, m))
+}
+
+// buildMIME renders the multipart/alternative wire message for SMTP.
+func buildMIME(account models.EmailAccount, m Outgoing) []byte {
+	boundary := "orc_" + strings.ReplaceAll(m.MessageID, "@", "_")
 	if boundary == "orc_" {
 		boundary = "orc_boundary"
 	}
-	from := account.Email
-	if strings.TrimSpace(account.FromName) != "" {
-		from = account.FromName + " <" + account.Email + ">"
-	}
 	headers := []string{
-		"From: " + from,
-		"To: " + to,
-		"Subject: " + subject,
+		"From: " + headerSafe(fromAddr(account)),
+		"To: " + headerSafe(m.To),
+		"Subject: " + headerSafe(m.Subject),
+	}
+	if rt := headerSafe(account.ReplyTo); rt != "" {
+		headers = append(headers, "Reply-To: "+rt)
+	}
+	headers = append(headers,
 		"MIME-Version: 1.0",
-		"Content-Type: multipart/alternative; boundary=\"" + boundary + "\"",
+		"Content-Type: multipart/alternative; boundary=\""+boundary+"\"",
+	)
+	if m.MessageID != "" {
+		headers = append(headers, "Message-ID: <"+m.MessageID+">")
 	}
-	if messageID != "" {
-		headers = append(headers, "Message-ID: <"+messageID+">")
+	if lu := listUnsubscribe(account, m); lu != "" {
+		headers = append(headers,
+			"List-Unsubscribe: "+lu,
+			"List-Unsubscribe-Post: List-Unsubscribe=One-Click")
 	}
-	htmlBody := textToHTML(body, openPixelURL)
+	htmlBody := textToHTML(m.Body, m.OpenPixelURL)
 	var parts strings.Builder
 	parts.WriteString("--" + boundary + "\r\n")
 	parts.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
-	parts.WriteString(body)
+	parts.WriteString(m.Body)
 	parts.WriteString("\r\n--" + boundary + "\r\n")
 	parts.WriteString("Content-Type: text/html; charset=UTF-8\r\n\r\n")
 	parts.WriteString(htmlBody)
 	parts.WriteString("\r\n--" + boundary + "--\r\n")
-	msg := strings.Join(append(headers, "", parts.String()), "\r\n")
-	return sendMailPlainOrXOAUTH(addr, account, accessToken, smtpPassword, to, []byte(msg))
+	return []byte(strings.Join(append(headers, "", parts.String()), "\r\n"))
 }
 
 func textToHTML(body, openPixelURL string) string {
