@@ -144,6 +144,22 @@
     </ol>
   </div>
   <div class="inspector-section">
+    <h3>Merge-field check</h3>
+    {{if eq .Checked 0}}
+    <p class="muted" style="margin:0">No leads waiting in this campaign yet.</p>
+    {{else if eq .MergeIssueCount 0}}
+    <p style="margin:0">All {{.Checked}} waiting lead(s) have every field the steps use.</p>
+    {{else}}
+    <p style="margin:0 0 0.5rem"><span class="badge bad">{{.MergeIssueCount}} problem(s)</span> These sends will be refused (dead-lettered) unless the lead data is filled in or the step text changed:</p>
+    <ul style="margin:0;padding-left:1.2rem">
+      {{range .MergeIssues}}
+      <li>{{.Lead.Email}} · step {{.Step}} · missing <code>{{.Fields}}</code></li>
+      {{end}}
+    </ul>
+    {{if gt .MergeIssueMore 0}}<p class="muted">…and {{.MergeIssueMore}} more.</p>{{end}}
+    {{end}}
+  </div>
+  <div class="inspector-section">
     <form method="post" action="/campaigns/{{.Campaign.ID}}/status" class="row-actions">
       <button name="status" value="active" type="submit">Activate</button>
       <button class="secondary" name="status" value="paused" type="submit">Pause</button>

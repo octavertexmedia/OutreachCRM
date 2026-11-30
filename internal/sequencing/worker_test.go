@@ -138,3 +138,25 @@ func TestNoUnsubscribeLinkMeansNoSend(t *testing.T) {
 		t.Fatalf("expected refusal for missing link, got status=%q err=%q", got.Status, got.LastError)
 	}
 }
+
+func TestUnfilledMergeFieldIsNeverSent(t *testing.T) {
+	st, ws, msg := fixture(t, "asha@example.com")
+	if _, err := st.CreateAccount(models.EmailAccount{WorkspaceID: ws, Email: "s@sender.example",
+		SMTPHost: "localhost", SMTPPort: 25, DailyQuota: 10}); err != nil {
+		t.Fatal(err)
+	}
+	// The lead has no city and no listing_url attribute.
+	msg.Body = "Your page {{listing_url}} in {{city}}."
+	rec := &recordingSender{}
+	w := &Worker{Store: st, Sender: rec, Unsub: unsub.NewSigner("k"), PublicBaseURL: "https://crm.example", MaxAttempts: 5}
+	if err := w.process(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.sent) != 0 {
+		t.Fatalf("sent a half-filled email: %+v", rec.sent)
+	}
+	got, _ := st.GetOutboundMessage(msg.ID)
+	if got.Status != "dead" || !strings.Contains(got.LastError, "unfilled merge field: {{listing_url}}, {{city}}") {
+		t.Fatalf("status=%q err=%q", got.Status, got.LastError)
+	}
+}

@@ -161,6 +161,11 @@ func (w *Worker) process(ctx context.Context, msg models.OutboundMessage) error 
 		// Never send campaign mail without a working opt-out.
 		return w.Store.FailMessageRetry(msg.ID, "no unsubscribe link: set PUBLIC_BASE_URL and ENCRYPTION_KEY", w.MaxAttempts+10, time.Hour)
 	}
+	// A half-filled email never goes out: any {{field}} or [[placeholder]] left
+	// after rendering dead-letters the message with the field named.
+	if left := writing.UnfilledPlaceholders(subject + "\n" + body); len(left) > 0 {
+		return w.Store.DeadLetterMessage(msg.ID, "unfilled merge field: "+strings.Join(left, ", "))
+	}
 
 	// Email Deliverability Engine — gate before SMTP
 	hist := w.Store.GetRecipientHistory(msg.ToEmail)

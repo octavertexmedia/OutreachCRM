@@ -44,8 +44,16 @@ func (s *Server) panelCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	steps, _ := s.Store.ListSteps(id)
+	pending, _ := s.Store.ListCampaignPendingLeads(id, mergeCheckLimit)
+	issues := campaignMergeIssues(camp, steps, pending)
+	shown := issues
+	if len(shown) > 50 {
+		shown = shown[:50]
+	}
 	s.render(w, "panel_campaign.html", map[string]any{
 		"Campaign": camp, "Steps": steps, "User": u,
+		"Checked": len(pending), "MergeIssues": shown, "MergeIssueCount": len(issues),
+		"MergeIssueMore": len(issues) - len(shown),
 	})
 }
 

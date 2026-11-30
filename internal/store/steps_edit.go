@@ -92,3 +92,24 @@ func (s *Store) DeleteStep(campaignID int64, order int) (int, error) {
 	}
 	return len(affected), nil
 }
+
+// ListCampaignPendingLeads returns leads still waiting on this campaign
+// (enrolled or active), for pre-send checks.
+func (s *Store) ListCampaignPendingLeads(campaignID int64, limit int) ([]models.Lead, error) {
+	rows, err := s.db.Query(`SELECT `+leadSelectCols+` FROM leads WHERE id IN
+		(SELECT lead_id FROM campaign_leads WHERE campaign_id=? AND status IN ('active','enrolled'))
+		ORDER BY id LIMIT ?`, campaignID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []models.Lead
+	for rows.Next() {
+		l, err := scanLead(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
