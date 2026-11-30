@@ -55,6 +55,16 @@ func (s *Server) webhookSES(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var envelope map[string]any
 	_ = json.Unmarshal(body, &envelope)
+	// SNS sends one SubscriptionConfirmation when the topic subscription is
+	// created; nothing is delivered until someone opens SubscribeURL. It is
+	// logged rather than fetched: this endpoint is unauthenticated, and
+	// fetching a caller-supplied URL would be a server-side request forgery.
+	if t, _ := envelope["Type"].(string); t == "SubscriptionConfirmation" || t == "UnsubscribeConfirmation" {
+		u, _ := envelope["SubscribeURL"].(string)
+		slog.Warn("ses webhook: SNS "+t+" — open SubscribeURL once to confirm", "topic", envelope["TopicArn"], "subscribe_url", u)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	msgStr, _ := envelope["Message"].(string)
 	var msg map[string]any
 	if msgStr != "" {
