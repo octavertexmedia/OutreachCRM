@@ -376,10 +376,23 @@ func (s *Server) leadsGet(w http.ResponseWriter, r *http.Request) {
 		"EnrichStatuses": s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "enrichment_status"),
 		"Purged":    r.URL.Query().Get("purged") != "",
 		"PurgedN":   purgedN,
-		"Imported":  r.URL.Query().Get("imported") == "1",
-		"ImportedN": r.URL.Query().Get("n"),
+		"Imported":  r.URL.Query().Has("imported"),
+		"ImportedN": r.URL.Query().Get("imported"),
+		"UpdatedN":  orZero(r.URL.Query().Get("updated")),
+		"SkippedN":  orZero(r.URL.Query().Get("skipped")),
+		"States":    s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "state"),
+		"Regions":   s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "region"),
+		"Batches":   s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "batch"),
 		"SavedAudience": r.URL.Query().Get("saved") == "1",
 	})
+}
+
+// orZero keeps a numeric query value, or "0".
+func orZero(v string) string {
+	if _, err := strconv.Atoi(v); err != nil {
+		return "0"
+	}
+	return v
 }
 
 func (s *Server) leadsPost(w http.ResponseWriter, r *http.Request) {

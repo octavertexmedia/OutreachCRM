@@ -175,6 +175,9 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 	{15, `
 -- compliance: Reply-To per sending mailbox, workspace postal address footer
 `},
+	{16, `
+-- lead import: structured location / directory fields + attributes JSON
+`},
 }
 
 func (s *Store) migrate() error {
@@ -282,6 +285,12 @@ func (s *Store) migrate() error {
 		}
 		if m.version == 15 {
 			if err := upgradeCompliance(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("migration %d: %w", m.version, err)
+			}
+		}
+		if m.version == 16 {
+			if err := upgradeLeadImportFields(tx); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("migration %d: %w", m.version, err)
 			}
@@ -867,5 +876,23 @@ func upgradeCompliance(tx *tx) error {
 		// Column may already exist from a partial earlier run.
 		_, _ = tx.Exec(q)
 	}
+	return nil
+}
+
+// upgradeLeadImportFields gives imported directory data real columns so it can
+// be filtered and segmented instead of being folded into notes. attributes
+// keeps any header the importer does not know, so no CSV column is ever lost.
+func upgradeLeadImportFields(tx *tx) error {
+	for _, col := range []string{
+		"mobile TEXT", "address TEXT", "city TEXT", "state TEXT", "pin TEXT",
+		"country TEXT DEFAULT 'IN'", "region TEXT", "packages TEXT", "gstin TEXT",
+		"mot_approval TEXT", "site_confidence TEXT", "contact_page TEXT", "listed_in TEXT",
+		"listing_read_on TEXT", "contact_read_on TEXT", "batch TEXT", "attributes TEXT",
+	} {
+		_, _ = tx.Exec(`ALTER TABLE leads ADD COLUMN ` + col)
+	}
+	_, _ = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_leads_ws_email ON leads(workspace_id, email)`)
+	_, _ = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_leads_batch ON leads(workspace_id, batch)`)
+	_, _ = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_leads_state ON leads(workspace_id, state)`)
 	return nil
 }

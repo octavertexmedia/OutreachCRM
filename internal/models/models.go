@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -118,6 +119,45 @@ type Lead struct {
 	ConsentSource    string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+
+	// Imported directory fields (migration 16).
+	Mobile         string
+	Address        string
+	City           string
+	State          string
+	Pin            string
+	Country        string
+	Region         string
+	Packages       string // semicolon-separated
+	GSTIN          string
+	MOTApproval    string
+	SiteConfidence string
+	ContactPage    string
+	ListedIn       string
+	ListingReadOn  string
+	ContactReadOn  string
+	Batch          string
+	AttributesJSON string // unknown CSV headers → value, JSON object
+}
+
+// Attributes decodes AttributesJSON; empty map when unset or invalid.
+func (l Lead) Attributes() map[string]string {
+	m := map[string]string{}
+	if strings.TrimSpace(l.AttributesJSON) != "" {
+		_ = json.Unmarshal([]byte(l.AttributesJSON), &m)
+	}
+	return m
+}
+
+// PackageList splits Packages on ';'.
+func (l Lead) PackageList() []string {
+	var out []string
+	for _, p := range strings.Split(l.Packages, ";") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 type Campaign struct {
@@ -146,6 +186,10 @@ type LeadFilter struct {
 	CompanyContains     string   `json:"companyContains,omitempty"`
 	Q                   string   `json:"q,omitempty"` // name / email / company LIKE
 	ExcludeEnrolledIn   int64    `json:"excludeEnrolledIn,omitempty"`
+	States              []string `json:"states,omitempty"`
+	Regions             []string `json:"regions,omitempty"`
+	Batches             []string `json:"batches,omitempty"`
+	PackagesContains    string   `json:"packagesContains,omitempty"`
 }
 
 // Audience is a named saved filter with a member snapshot for enroll.

@@ -46,6 +46,10 @@ func parseLeadFilter(r *http.Request) models.LeadFilter {
 		Categories:         splitCSV(r.FormValue("categories")),
 		Sources:            splitCSV(r.FormValue("sources")),
 		EnrichmentStatuses: splitCSV(r.FormValue("enrichment_statuses")),
+		States:             splitCSV(r.FormValue("states")),
+		Regions:            splitCSV(r.FormValue("regions")),
+		Batches:            splitCSV(r.FormValue("batches")),
+		PackagesContains:   strings.TrimSpace(r.FormValue("packages_contains")),
 		CompanyContains:    strings.TrimSpace(r.FormValue("company_contains")),
 		Q:                  strings.TrimSpace(r.FormValue("q")),
 		HasEmail:           r.FormValue("has_email") == "1" || r.FormValue("has_email") == "on",
@@ -75,6 +79,10 @@ func parseLeadFilterQuery(q url.Values) models.LeadFilter {
 		Categories:         splitCSV(q.Get("categories")),
 		Sources:            splitCSV(q.Get("sources")),
 		EnrichmentStatuses: splitCSV(q.Get("enrichment_statuses")),
+		States:             splitCSV(q.Get("states")),
+		Regions:            splitCSV(q.Get("regions")),
+		Batches:            splitCSV(q.Get("batches")),
+		PackagesContains:   strings.TrimSpace(q.Get("packages_contains")),
 		CompanyContains:    strings.TrimSpace(q.Get("company_contains")),
 		Q:                  strings.TrimSpace(q.Get("q")),
 		HasEmail:           q.Get("has_email") == "1",
@@ -100,6 +108,7 @@ func parseLeadFilterQuery(q url.Values) models.LeadFilter {
 
 func filterActive(f models.LeadFilter) bool {
 	return len(f.Categories) > 0 || len(f.Sources) > 0 || len(f.EnrichmentStatuses) > 0 ||
+		len(f.States) > 0 || len(f.Regions) > 0 || len(f.Batches) > 0 || f.PackagesContains != "" ||
 		f.MinPremium > 0 || f.HasEmail || f.CompanyContains != "" || f.Q != "" || f.ExcludeEnrolledIn > 0
 }
 
@@ -118,6 +127,9 @@ func (s *Server) audiencesGet(w http.ResponseWriter, r *http.Request) {
 		"Audiences": list, "Nav": "audiences", "User": u,
 		"AudienceCount": len(list),
 		"Categories":    cats, "Sources": srcs, "EnrichStatuses": sts,
+		"States":  s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "state"),
+		"Regions": s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "region"),
+		"Batches": s.Store.DistinctLeadValues(u.IsAdmin(), u.ID, u.WorkspaceID, "batch"),
 		"Campaigns": camps,
 		"Created":   r.URL.Query().Get("created") == "1",
 		"Deleted":   r.URL.Query().Get("deleted") == "1",
