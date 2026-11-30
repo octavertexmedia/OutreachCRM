@@ -38,6 +38,7 @@
       </label>
       <label>From email<input name="from_email" type="email" value="{{.Marketing.FromEmail}}" required></label>
       <label>From name<input name="from_name" value="{{.Marketing.FromName}}"></label>
+      <label>Reply-To<input name="reply_to" type="email" value="{{.Marketing.ReplyTo}}" placeholder="replies + mailto: unsubscribe go here"></label>
       <label>SMTP host<input name="host" value="{{.Marketing.Host}}" placeholder="smtp-relay.brevo.com"></label>
       <label>Port<input name="port" type="number" value="{{if .Marketing.Port}}{{.Marketing.Port}}{{else}}587{{end}}"></label>
       <label>Username<input name="username" value="{{.Marketing.Username}}"></label>
@@ -46,6 +47,15 @@
       <label>Daily quota<input name="daily_quota" type="number" value="{{if .Marketing.DailyQuota}}{{.Marketing.DailyQuota}}{{else}}200{{end}}" min="1"></label>
       <label class="check-label"><span>Enabled</span><input type="checkbox" name="enabled" value="1" {{if or (not .Marketing.WorkspaceID) .Marketing.Enabled}}checked{{end}}></label>
       <button type="submit">Save marketing SMTP</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2>Campaign footer</h2>
+    <p class="muted">Every campaign email ends with a one-click unsubscribe link (or place it yourself with <code>{{"{{"}}unsubscribe_url{{"}}"}}</code>) and, when set, this postal address. Links use <code>PUBLIC_BASE_URL</code>: <code>{{.PublicBaseURL}}</code>.</p>
+    <form method="post" action="/settings/email/footer" class="inline" style="margin-top:0.85rem">
+      <label>Sender postal address<textarea name="postal_address" rows="2" placeholder="Company legal name, street, city, state, PIN">{{.PostalAddress}}</textarea></label>
+      <button type="submit">Save footer</button>
     </form>
   </div>
 

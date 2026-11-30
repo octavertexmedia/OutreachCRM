@@ -25,6 +25,7 @@ import (
 	"github.com/manishkumar/outreachcrm/internal/search"
 	"github.com/manishkumar/outreachcrm/internal/store"
 	"github.com/manishkumar/outreachcrm/internal/telephony"
+	"github.com/manishkumar/outreachcrm/internal/unsub"
 	"github.com/manishkumar/outreachcrm/internal/writing"
 )
 
@@ -42,6 +43,7 @@ type Server struct {
 	Telephony      *telephony.Registry
 	Templates      *template.Template
 	Static         fs.FS
+	Unsub          *unsub.Signer
 	ready          atomic.Bool
 	reqCount       atomic.Uint64
 }
@@ -107,7 +109,7 @@ func New(st *store.Store, a *auth.Manager, box *crypto.Box, oa *oauth.Managers, 
 		Store: st, Auth: a, Box: box, OAuth: oa, Cfg: cfg,
 		Enrichment: en, Writing: wr, Inbox: in, Deliverability: deliv,
 		Search: searchSvc, Telephony: telephony.NewRegistry(),
-		Templates: tmpl, Static: staticFS,
+		Templates: tmpl, Static: staticFS, Unsub: unsub.NewSigner(cfg.EncryptionKey),
 	}
 	s.ready.Store(true)
 	return s, nil
@@ -779,6 +781,11 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	domainLimit, _ := strconv.Atoi(r.FormValue("domain_daily_limit"))
+	replyTo, err := parseReplyTo(r.FormValue("reply_to"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	_, err = s.Store.CreateAccount(models.EmailAccount{
 		OwnerID:          u.ID,
 		WorkspaceID:      u.WorkspaceID,
@@ -795,6 +802,7 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
 		DomainDailyLimit: domainLimit,
 		WarmupEnabled:    r.FormValue("warmup") == "1",
 		ESPAPIKeyEnc:     espEnc,
+		ReplyTo:          replyTo,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), 500)
@@ -1040,28 +1048,65 @@ func (s *Server) usersAssignWorkspace(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/users?assigned=1", http.StatusSeeOther)
 }
 
+// unsubscribeGet shows a confirm button and changes nothing: link scanners and
+// mail-client prefetchers issue GETs, and must not unsubscribe anyone.
 func (s *Server) unsubscribeGet(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "unsubscribe.html", map[string]any{"Token": r.PathValue("token"), "Done": false})
-}
-
-func (s *Server) unsubscribePost(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
-	leadID, campID, ok := s.Auth.VerifyUnsubscribe(token)
-	if !ok {
-		http.Error(w, "invalid token", 400)
+	if _, ok := s.verifyUnsubToken(token); !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		s.render(w, "unsubscribe.html", map[string]any{"Invalid": true})
 		return
 	}
-	lead, err := s.Store.GetLead(leadID)
-	if err == nil && lead.Email != "" {
-		ws := lead.WorkspaceID
-		if ws == 0 {
-			ws = 1
-		}
-		_ = s.Store.AddSuppressionWS(ws, lead.Email, "unsubscribe")
-		_ = s.Store.RecordRecipientEvent(ws, lead.Email, "unsubscribe")
+	s.render(w, "unsubscribe.html", map[string]any{"Token": token, "Done": false})
+}
+
+// unsubscribePost handles both the confirm button and RFC 8058 one-click POSTs
+// (body "List-Unsubscribe=One-Click", sent by the mailbox provider). Idempotent.
+func (s *Server) unsubscribePost(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	t, ok := s.verifyUnsubToken(token)
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		s.render(w, "unsubscribe.html", map[string]any{"Invalid": true})
+		return
 	}
-	_ = s.Store.UnsubscribeCampaignLead(campID, leadID)
+	if t.email != "" {
+		_ = s.Store.AddSuppressionWS(t.workspaceID, t.email, "unsubscribe")
+		_ = s.Store.RecordRecipientEvent(t.workspaceID, t.email, "unsubscribe")
+		_ = s.Store.UnsubscribeEmail(t.workspaceID, t.email)
+	}
+	if t.leadID > 0 {
+		_ = s.Store.UnsubscribeCampaignLead(t.campaignID, t.leadID)
+	}
 	s.render(w, "unsubscribe.html", map[string]any{"Token": token, "Done": true})
+}
+
+type unsubTarget struct {
+	workspaceID, campaignID, leadID int64
+	email                           string
+}
+
+// verifyUnsubToken accepts the address-bound tokens (internal/unsub) and the
+// older lead-id tokens already sitting in sent mail.
+func (s *Server) verifyUnsubToken(token string) (unsubTarget, bool) {
+	if c, ok := s.Unsub.Verify(token); ok {
+		return unsubTarget{workspaceID: c.WorkspaceID, campaignID: c.CampaignID, email: c.Email}, true
+	}
+	if s.Auth == nil {
+		return unsubTarget{}, false
+	}
+	leadID, campID, ok := s.Auth.VerifyUnsubscribe(token)
+	if !ok {
+		return unsubTarget{}, false
+	}
+	t := unsubTarget{campaignID: campID, leadID: leadID, workspaceID: 1}
+	if lead, err := s.Store.GetLead(leadID); err == nil {
+		t.email = strings.ToLower(strings.TrimSpace(lead.Email))
+		if lead.WorkspaceID > 0 {
+			t.workspaceID = lead.WorkspaceID
+		}
+	}
+	return t, true
 }
 
 // trackGet records open/click engagement for deliverability scoring.

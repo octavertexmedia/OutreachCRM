@@ -19,12 +19,19 @@ import (
 	"github.com/manishkumar/outreachcrm/internal/models"
 	"github.com/manishkumar/outreachcrm/internal/oauth"
 	"github.com/manishkumar/outreachcrm/internal/store"
+	"github.com/manishkumar/outreachcrm/internal/unsub"
 	"github.com/manishkumar/outreachcrm/internal/writing"
 )
 
+// MailSender is satisfied by *mail.Sender; tests substitute a recorder.
+type MailSender interface {
+	Send(account models.EmailAccount, accessToken, smtpPassword, espKey string, m mail.Outgoing) error
+}
+
 type Worker struct {
 	Store           *store.Store
-	Sender          *mail.Sender
+	Sender          MailSender
+	Unsub           *unsub.Signer
 	Box             *crypto.Box
 	OAuth           *oauth.Managers
 	Auth            *auth.Manager
@@ -149,11 +156,10 @@ func (w *Worker) process(ctx context.Context, msg models.OutboundMessage) error 
 			}
 		}
 	}
-	subject, body = writing.PersonalizeLead(subject, body, lead)
-	if w.Auth != nil && w.PublicBaseURL != "" {
-		body = injectTracking(body, w.PublicBaseURL, w.Auth, msg.LeadID, msg.CampaignID)
-		tok := w.Auth.SignUnsubscribe(msg.LeadID, msg.CampaignID)
-		body += "\n\n---\nUnsubscribe: " + w.PublicBaseURL + "/u/" + tok
+	subject, body, unsubURL := w.render(camp, msg, lead, subject, body)
+	if unsubURL == "" {
+		// Never send campaign mail without a working opt-out.
+		return w.Store.FailMessageRetry(msg.ID, "no unsubscribe link: set PUBLIC_BASE_URL and ENCRYPTION_KEY", w.MaxAttempts+10, time.Hour)
 	}
 
 	// Email Deliverability Engine — gate before SMTP
@@ -272,7 +278,11 @@ func (w *Worker) process(ctx context.Context, msg models.OutboundMessage) error 
 	if w.Auth != nil && w.PublicBaseURL != "" {
 		openPixel = strings.TrimRight(w.PublicBaseURL, "/") + "/t/" + w.Auth.SignTrack("o", msg.LeadID, msg.CampaignID, "")
 	}
-	if err := w.Sender.Send(account, access, smtpPass, espKey, msg.ToEmail, subject, body, mid, openPixel); err != nil {
+	out := mail.Outgoing{
+		To: msg.ToEmail, Subject: subject, Body: body, MessageID: mid,
+		OpenPixelURL: openPixel, ListUnsubscribeURL: unsubURL,
+	}
+	if err := w.Sender.Send(account, access, smtpPass, espKey, out); err != nil {
 		backoff := time.Duration(1<<minInt(msg.Attempts, 4)) * time.Minute
 		return w.Store.FailMessageRetry(msg.ID, err.Error(), w.MaxAttempts, backoff)
 	}
@@ -290,6 +300,20 @@ func (w *Worker) process(ctx context.Context, msg models.OutboundMessage) error 
 	w.Store.RecordISPSend(camp.WorkspaceID, isp)
 	_ = w.Store.RecordRecipientEvent(camp.WorkspaceID, msg.ToEmail, "sent")
 	return w.Store.ScheduleNextStep(msg)
+}
+
+// render personalises one send: merge fields (including {{unsubscribe_url}}),
+// click tracking, then the compliance footer — an unsubscribe line unless the
+// body already placed the link, and the workspace postal address when set.
+// unsubURL is "" when no signed link can be built.
+func (w *Worker) render(camp models.Campaign, msg models.OutboundMessage, lead models.Lead, subject, body string) (string, string, string) {
+	unsubURL := w.Unsub.URL(w.PublicBaseURL, camp.WorkspaceID, msg.CampaignID, msg.ToEmail)
+	subject, body = writing.PersonalizeLeadVars(subject, body, lead, map[string]string{"unsubscribe_url": unsubURL})
+	if w.Auth != nil && w.PublicBaseURL != "" {
+		body = injectTracking(body, w.PublicBaseURL, w.Auth, msg.LeadID, msg.CampaignID)
+	}
+	body = writing.AppendComplianceFooter(body, unsubURL, w.Store.WorkspacePostalAddress(camp.WorkspaceID))
+	return subject, body, unsubURL
 }
 
 // injectTracking rewrites http(s) links to click trackers (feeds engagement scoring).

@@ -172,6 +172,9 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 	{14, `
 -- link a reply to the send that prompted it, for auto-reply latency detection
 `},
+	{15, `
+-- compliance: Reply-To per sending mailbox, workspace postal address footer
+`},
 }
 
 func (s *Store) migrate() error {
@@ -273,6 +276,12 @@ func (s *Store) migrate() error {
 		}
 		if m.version == 14 {
 			if err := upgradeReplyPromptTime(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("migration %d: %w", m.version, err)
+			}
+		}
+		if m.version == 15 {
+			if err := upgradeCompliance(tx); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("migration %d: %w", m.version, err)
 			}
@@ -842,5 +851,21 @@ func upgradeReplyClassification(tx *tx) error {
 // ignore_reply flag misses roughly half of them.
 func upgradeReplyPromptTime(tx *tx) error {
 	_, _ = tx.Exec(`ALTER TABLE inbound_replies ADD COLUMN prompt_sent_at TEXT`)
+	return nil
+}
+
+// upgradeCompliance adds what a compliant cold email needs that the schema
+// lacked: a Reply-To per sending mailbox (the ESP sending domain may have no
+// MX, so replies and opt-outs must route elsewhere) and a per-workspace postal
+// address for the footer (CAN-SPAM; Indian B2B practice).
+func upgradeCompliance(tx *tx) error {
+	for _, q := range []string{
+		`ALTER TABLE email_accounts ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE marketing_smtp ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE workspaces ADD COLUMN postal_address TEXT NOT NULL DEFAULT ''`,
+	} {
+		// Column may already exist from a partial earlier run.
+		_, _ = tx.Exec(q)
+	}
 	return nil
 }

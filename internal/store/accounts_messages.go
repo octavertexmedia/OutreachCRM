@@ -70,7 +70,7 @@ const accountSelectSQL = `SELECT id, COALESCE(owner_id,0), COALESCE(workspace_id
 		COALESCE(password_enc,''), COALESCE(access_token_enc,''), COALESCE(refresh_token_enc,''), token_expiry,
 		COALESCE(imap_host,''), COALESCE(imap_port,993), COALESCE(imap_last_uid,0),
 		daily_quota, sent_today, quota_date, last_sent_at,
-		COALESCE(domain,''), COALESCE(domain_daily_limit,0), COALESCE(warmup_day,0), COALESCE(warmup_enabled,0), COALESCE(esp_api_key_enc,''), created_at`
+		COALESCE(domain,''), COALESCE(domain_daily_limit,0), COALESCE(warmup_day,0), COALESCE(warmup_enabled,0), COALESCE(esp_api_key_enc,''), created_at, COALESCE(reply_to,'')`
 
 func scanAccount(row scannable) (models.EmailAccount, error) {
 	var a models.EmailAccount
@@ -81,7 +81,7 @@ func scanAccount(row scannable) (models.EmailAccount, error) {
 		&a.PasswordEnc, &a.AccessTokenEnc, &a.RefreshTokenEnc, &tokenExp,
 		&a.IMAPHost, &a.IMAPPort, &imapUID,
 		&a.DailyQuota, &a.SentToday, &a.QuotaDate, &last,
-		&a.Domain, &a.DomainDailyLimit, &a.WarmupDay, &warm, &a.ESPAPIKeyEnc, &created)
+		&a.Domain, &a.DomainDailyLimit, &a.WarmupDay, &warm, &a.ESPAPIKeyEnc, &created, &a.ReplyTo)
 	if err != nil {
 		return a, err
 	}
@@ -114,11 +114,11 @@ func (s *Store) CreateAccount(a models.EmailAccount) (int64, error) {
 	}
 	return s.db.InsertID(`INSERT INTO email_accounts(owner_id, workspace_id, email, provider, smtp_host, smtp_port, username, password_enc,
 		access_token_enc, refresh_token_enc, token_expiry, imap_host, imap_port, imap_last_uid, daily_quota, sent_today, quota_date,
-		domain, domain_daily_limit, warmup_day, warmup_enabled, esp_api_key_enc, created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,0,'',?,?,0,?,?,?)`,
+		domain, domain_daily_limit, warmup_day, warmup_enabled, esp_api_key_enc, created_at, reply_to)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,0,'',?,?,0,?,?,?,?)`,
 		a.OwnerID, a.WorkspaceID, a.Email, a.Provider, a.SMTPHost, a.SMTPPort, a.Username, a.PasswordEnc,
 		a.AccessTokenEnc, a.RefreshTokenEnc, nilStr(a.TokenExpiry), a.IMAPHost, a.IMAPPort, a.DailyQuota,
-		a.Domain, a.DomainDailyLimit, warm, a.ESPAPIKeyEnc, fmtTime(now()))
+		a.Domain, a.DomainDailyLimit, warm, a.ESPAPIKeyEnc, fmtTime(now()), a.ReplyTo)
 }
 
 func nilStr(t *time.Time) any {

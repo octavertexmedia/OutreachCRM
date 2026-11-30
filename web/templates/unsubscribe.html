@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Unsubscribe · OutReachCRM</title>
+  <meta name="robots" content="noindex">
+  <title>Unsubscribe</title>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <div class="login-wrap">
     <div class="login-box">
-      {{if .Done}}
-      <h1>You're unsubscribed</h1>
-      <p class="sub">You won't receive further emails from this campaign.</p>
+      {{if .Invalid}}
+      <h1>Link not recognised</h1>
+      <p class="sub">This unsubscribe link is incomplete or has been altered. Reply to the email with “unsubscribe” and we will remove you.</p>
+      {{else if .Done}}
+      <h1>You've been unsubscribed</h1>
+      <p class="sub">We won't email this address again.</p>
       {{else}}
       <h1>Unsubscribe</h1>
-      <p class="sub">Confirm to stop outreach emails for this campaign.</p>
+      <p class="sub">Confirm to stop all further emails from us to this address.</p>
       <form method="post" action="/u/{{.Token}}">
-        <button type="submit">Confirm unsubscribe</button>
+        <button type="submit">Unsubscribe</button>
       </form>
       {{end}}
     </div>
